@@ -1,0 +1,263 @@
+# RT1064 Porting Guide for LVGL + HarfBuzz + FreeType Complex Scripts
+
+## Overview
+This project adds HarfBuzz text shaping for complex scripts (Malayalam, Hindi, Kannada, Arabic)
+to LVGL. You already have LVGL + HarfBuzz + FreeType working for English, so you mainly need
+to integrate the complex script rendering components.
+
+## Files to Copy to RT1064 Project
+1. src/hb_shaper.c (needs modification for font loading)
+2. src/hb_shaper.h (mostly OK, may need font path API change)
+3. src/lv_hb_canvas_label.c (needs memory optimization)
+4. src/lv_hb_canvas_label.h (OK as-is)
+5. src/hb_render_lvgl.c (alternative renderer, optional)
+
+## Key Modifications Needed
+
+### 1. hb_shaper.c - Font Loading Adaptation
+
+CURRENT (PC version):
+```c
+FT_New_Face(ft, "fonts/Nirmala.ttc", 0, &face)
+```
+
+OPTION A - Using LVGL Filesystem:
+```c
+hb_shape_result_t hb_shape_text(const char *text, const char *font_path)
+{
+    // ... existing code ...
+    
+    // Load font via LVGL filesystem
+    lv_fs_file_t file;
+    lv_fs_res_t res = lv_fs_open(&file, font_path, LV_FS_MODE_RD);
+    if(res != LV_FS_RES_OK) {
+        printf("Failed to open font file\n");
+        return result;
+    }
+    
+    // Get file size
+    uint32_t file_size;
+    lv_fs_seek(&file, 0, LV_FS_SEEK_END);
+    lv_fs_tell(&file, &file_size);
+    lv_fs_seek(&file, 0, LV_FS_SEEK_SET);
+    
+    // Read font data
+    uint8_t *font_data = malloc(file_size);
+    uint32_t bytes_read;
+    lv_fs_read(&file, font_data, file_size, &bytes_read);
+    lv_fs_close(&file);
+    
+    // Try different face indices
+    FT_Error err;
+    for(int idx = 0; idx < 3; idx++) {
+        err = FT_New_Memory_Face(ft, font_data, file_size, idx, &face);
+        if(err == 0) break;
+    }
+    
+    if(err != 0) {
+        printf("Failed to load font face\n");
+        free(font_data);
+        return result;
+    }
+    
+    // ... rest of shaping code ...
+    // NOTE: Don't free font_data until hb_shape_free() is called!
+    // Store it in result struct or use static/global buffer
+}
+```
+
+OPTION B - Fonts in Flash Memory:
+```c
+// In your font header (generated from font file):
+extern const uint8_t font_nirmala_ttc[];
+extern const size_t font_nirmala_ttc_size;
+
+hb_shape_result_t hb_shape_text(const char *text, const uint8_t *font_data, size_t font_size, int face_index)
+{
+    // ... existing code ...
+    
+    FT_Error err;
+    // Try face indices 0, 1, 2 if face_index < 0
+    if(face_index < 0) {
+        for(int idx = 0; idx < 3; idx++) {
+            err = FT_New_Memory_Face(ft, font_data, font_size, idx, &face);
+            if(err == 0) break;
+        }
+    } else {
+        err = FT_New_Memory_Face(ft, font_data, font_size, face_index, &face);
+    }
+    
+    if(err != 0) {
+        printf("Failed to load font face\n");
+        return result;
+    }
+    
+    // ... rest of shaping code ...
+}
+```
+
+### 2. lv_hb_canvas_label.c - Memory Optimization
+
+CURRENT (PC version - uses malloc):
+```c
+lv_color_t * buf = malloc(width * height * 4);
+```
+
+RT1064 VERSION (use static buffer with size limits):
+```c
+// Add at top of file:
+#define MAX_CANVAS_WIDTH  480
+#define MAX_CANVAS_HEIGHT 100
+static lv_color_t canvas_buf[MAX_CANVAS_WIDTH * MAX_CANVAS_HEIGHT];
+static bool canvas_buf_in_use = false;
+
+lv_obj_t * lv_hb_label_create(...)
+{
+    // ... existing shaping code ...
+    
+    // Limit canvas size
+    if(width > MAX_CANVAS_WIDTH) width = MAX_CANVAS_WIDTH;
+    if(height > MAX_CANVAS_HEIGHT) height = MAX_CANVAS_HEIGHT;
+    
+    // Wait for buffer if in use (or use separate buffers)
+    while(canvas_buf_in_use) {
+        lv_timer_handler();
+        vTaskDelay(1); // FreeRTOS delay
+    }
+    canvas_buf_in_use = true;
+    
+    lv_obj_t * canvas = lv_canvas_create(parent);
+    lv_obj_set_pos(canvas, x, y);
+    lv_obj_set_size(canvas, width, height);
+    
+    // Use static buffer instead of malloc
+    memset(canvas_buf, 0, width * height * sizeof(lv_color_t));
+    lv_canvas_set_buffer(canvas, canvas_buf, width, height, LV_COLOR_FORMAT_ARGB8888);
+    
+    // ... rest of rendering code ...
+    
+    canvas_buf_in_use = false;
+    return canvas;
+}
+```
+
+### 3. HAL Replacement
+
+Replace src/hal/hal.c with your RT1064 display driver:
+
+```c
+lv_display_t * rt1064_hal_init(int32_t w, int32_t h)
+{
+    // Use your existing RT1064 display setup
+    lv_display_t * disp = lv_display_create(w, h);
+    
+    // Set display buffers (adjust sizes for 1MB RAM)
+    static lv_color_t buf1[480 * 50];  // Smaller buffers
+    static lv_color_t buf2[480 * 50];
+    lv_display_set_buffers(disp, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    
+    // Set flush callback (your existing one)
+    lv_display_set_flush_cb(disp, your_flush_callback);
+    
+    // Set input device (touchscreen)
+    lv_indev_t * indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, your_touch_read_cb);
+    
+    return disp;
+}
+```
+
+### 4. Main Application Adaptation
+
+```c
+int main(void)
+{
+    // Your RT1064 initialization
+    board_init();
+    
+    // LVGL init
+    lv_init();
+    rt1064_hal_init(480, 320);
+    
+    lv_obj_t * scr = lv_scr_act();
+    
+    // Test with complex script
+    // Option A: Using filesystem path
+    lv_hb_label_create(scr, "ശുഭ മധ്യാഹ്നം", "A:/fonts/Nirmala.ttc", 32, 20, 60);
+    
+    // Option B: Using flash font
+    lv_hb_label_create_flash(scr, "ശുഭ മധ്യാഹ്നം", font_nirmala_ttc, font_nirmala_ttc_size, 32, 20, 60);
+    
+    // Main loop
+    while(1) {
+        lv_timer_handler();
+        lv_tick_inc(5);
+        vTaskDelay(pdMS_TO_TICKS(5)); // FreeRTOS
+    }
+}
+```
+
+### 5. Memory Settings (lv_conf.h)
+
+```c
+// Reduce memory for RT1064 (1MB RAM)
+#define LV_MEM_SIZE        (256 * 1024)  // 256KB
+#define LV_DRAW_THREAD_STACK_SIZE (16 * 1024)  // 16KB
+
+// Enable required features
+#define LV_USE_CANVAS      1
+#define LV_USE_FREETYPE    1  // If using FreeType
+#define LV_USE_FS_STDIO    1  // Or LV_USE_FS_FATFS for FAT filesystem
+#define LV_FS_STDIO_LETTER 'A'
+```
+
+### 6. Build Configuration
+
+For NXP MCUXpresso IDE:
+1. Add source files to project:
+   - hb_shaper.c
+   - hb_shaper.h
+   - lv_hb_canvas_label.c
+   - lv_hb_canvas_label.h
+
+2. Include paths:
+   - Path to HarfBuzz headers
+   - Path to FreeType headers
+   - Path to LVGL headers
+
+3. Link libraries:
+   - libharfbuzz.a (or your HarfBuzz library)
+   - libfreetype.a (or your FreeType library)
+   - liblvgl.a
+
+4. Preprocessor defines:
+   - LV_CONF_INCLUDE_SIMPLE (if using lv_conf.h in project root)
+
+## Integration Steps
+
+1. ✅ Copy hb_shaper.c/h and lv_hb_canvas_label.c/h to your RT1064 project
+2. ✅ Modify hb_shaper.c to use your font loading method (filesystem or flash)
+3. ✅ Modify lv_hb_canvas_label.c to use static buffers instead of malloc
+4. ✅ Replace HAL with your RT1064 display driver
+5. ✅ Update main.c to use RT1064 initialization
+6. ✅ Adjust lv_conf.h memory settings
+7. ✅ Add files to NXP IDE project and configure build
+8. ✅ Test with simple English text first
+9. ✅ Test with complex scripts (Malayalam, Hindi, etc.)
+
+## Memory Usage Tips
+
+- Canvas buffers: Limit to reasonable sizes (e.g., 480x100 max)
+- Use static buffers instead of dynamic allocation where possible
+- Consider streaming render if memory is tight
+- FreeType glyph cache: ~10-50KB (shared, acceptable)
+- HarfBuzz buffers: Temporary, ~1-2KB per label
+
+## Troubleshooting
+
+- Out of memory: Reduce LV_MEM_SIZE, limit canvas sizes
+- Font not loading: Check filesystem mount, verify font path
+- Text renders incorrectly: Verify HarfBuzz script support, check font glyphs
+- Performance slow: Use smaller canvases, enable double buffering
+

@@ -1,0 +1,8 @@
+{
+	"InstallScripts" : 
+	[
+		"/tmp/lv_port_pc_vscode/cmake_install.cmake",
+		"/tmp/lv_port_pc_vscode/lvgl/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

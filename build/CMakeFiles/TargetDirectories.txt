@@ -1,0 +1,17 @@
+/tmp/lv_port_pc_vscode/build/CMakeFiles/main.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/edit_cache.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/rebuild_cache.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/list_install_components.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/install.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/install/local.dir
+/tmp/lv_port_pc_vscode/build/CMakeFiles/install/strip.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/lvgl.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/lvgl_thorvg.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/lvgl_examples.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/lvgl_demos.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/edit_cache.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/rebuild_cache.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/list_install_components.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/install.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/install/local.dir
+/tmp/lv_port_pc_vscode/build/lvgl/CMakeFiles/install/strip.dir
